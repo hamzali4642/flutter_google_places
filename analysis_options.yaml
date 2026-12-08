@@ -1,5 +1,10 @@
+analyzer:
+  exclude:
+    - build/**
 include: package:lint/analysis_options_package.yaml
 
 linter:
   rules:
     avoid_classes_with_only_static_members: false
+    unnecessary_type_name_in_constructor: false
+    use_primary_constructors: false

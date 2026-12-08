@@ -1,37 +1,34 @@
-# flutter_google_places 
+# flutter_google_places
 
 [![Flutter Community: flutter_google_places](https://fluttercommunity.dev/_github/header/flutter_google_places)](https://github.com/fluttercommunity/community)
 
 [![Pub](https://img.shields.io/pub/v/flutter_google_places.svg)](https://pub.dartlang.org/packages/flutter_google_places)
 
-This library provides Google places autocomplete widgets for flutter. It uses [google_maps_webservice](https://github.com/lejard-h/google_maps_webservice) library which directly refer to the official [documentation](https://developers.google.com/maps/web-services/) for google maps web service. 
-
-According to https://stackoverflow.com/a/52545293, you need to enable billing on your account, even if you are only using the free quota.
-
+Flutter widgets for Google Places autocomplete, powered by [google_maps_apis](https://pub.dev/packages/google_maps_apis).
 
 ## Installation
 
-In the `dependencies:` section of your `pubspec.yaml`, add the following line:
+Use Flutter 3.50 or later with Dart 3.14 or later. Add `flutter_google_places` and [`material_ui`](https://pub.dev/packages/material_ui) to your Flutter app.
 
-```yaml
-dependencies:
-  flutter_google_places: <latest_version>
-```
+The widgets use [Places API (Legacy)](https://developers.google.com/maps/documentation/places/web-service/legacy/autocomplete). Use a Google Cloud project with billing and that API already enabled, or supply `proxyBaseUrl` for a backend that makes the requests. Keep server keys on the backend.
 
 ## Usage
 
 ```dart
-const kGoogleApiKey = "API_KEY";
+import 'package:flutter_google_places/flutter_google_places.dart';
 
-Prediction p = await PlacesAutocomplete.show(
-                          context: context,
-                          apiKey: kGoogleApiKey,
-                          mode: Mode.overlay, // Mode.fullscreen
-                          language: "fr",
-                          components: [new Component(Component.country, "fr")]);
+final prediction = await PlacesAutocomplete.show(
+  context: context,
+  apiKey: const String.fromEnvironment('GOOGLE_PLACES_API_KEY'),
+  mode: Mode.overlay,
+  language: 'fr',
+  components: [Component(Component.country, 'fr')],
+);
 ```
 
-#### Examples: 
+Use `package:material_ui/material_ui.dart` for the app's Material widgets and theme, including the `ThemeData` and `InputDecoration` passed to this package. The main library exports the autocomplete models. If you use the Places web-service client directly, change its import to `package:google_maps_apis/places.dart`. Predictions may be absent from a response, and its status is a `ResponseStatus` enum.
+
+## Examples
 <div style="text-align: center"><table><tr>
     <td style="text-align: center">
 <img src="https://raw.githubusercontent.com/fluttercommunity/flutter_google_places/master/flutter_01.png" height="400">
@@ -45,4 +42,4 @@ Prediction p = await PlacesAutocomplete.show(
 
 ## Example App
 
-View the Flutter app in the `example` directory.
+See the [example app setup and platform requirements](example/README.md).

@@ -1,11 +1,9 @@
-library flutter_google_places.src;
-
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:google_api_headers/google_api_headers.dart';
-import 'package:google_maps_webservice/places.dart';
+import 'package:google_maps_apis/places.dart';
 import 'package:http/http.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rxdart/rxdart.dart';
 
 class PlacesAutocompleteWidget extends StatefulWidget {
@@ -30,22 +28,17 @@ class PlacesAutocompleteWidget extends StatefulWidget {
   final TextStyle? textStyle;
   final ThemeData? themeData;
 
-  /// optional - sets 'proxy' value in google_maps_webservice
+  /// optional - sets 'proxy' value in google_maps_apis
   ///
   /// In case of using a proxy the baseUrl can be set.
   /// The apiKey is not required in case the proxy sets it.
   /// (Not storing the apiKey in the app is good practice)
   final String? proxyBaseUrl;
 
-  /// optional - set 'client' value in google_maps_webservice
-  ///
-  /// In case of using a proxy url that requires authentication
-  /// or custom configuration
-  final BaseClient? httpClient;
+  /// A caller-owned HTTP client for proxy authentication or custom transport.
+  final Client? httpClient;
 
-  /// optional - set 'resultTextStyle' value in google_maps_webservice
-  ///
-  /// In case of changing the default text style of result's text
+  /// Overrides the default text style of each prediction.
   final TextStyle? resultTextStyle;
 
   const PlacesAutocompleteWidget({
@@ -64,7 +57,7 @@ class PlacesAutocompleteWidget extends StatefulWidget {
     this.region,
     this.logo,
     this.onError,
-    Key? key,
+    super.key,
     this.proxyBaseUrl,
     this.httpClient,
     this.startText,
@@ -73,7 +66,7 @@ class PlacesAutocompleteWidget extends StatefulWidget {
     this.textStyle,
     this.themeData,
     this.resultTextStyle,
-  }) : super(key: key);
+  });
 
   @override
   State<PlacesAutocompleteWidget> createState() =>
@@ -86,6 +79,14 @@ class PlacesAutocompleteWidget extends StatefulWidget {
 class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
   @override
   Widget build(BuildContext context) {
+    if (widget.mode == Mode.fullscreen) return _buildAutocomplete(context);
+    return ListenableBuilder(
+      listenable: _searchState,
+      builder: (context, _) => _buildAutocomplete(context),
+    );
+  }
+
+  Widget _buildAutocomplete(BuildContext context) {
     final theme = widget.themeData ?? Theme.of(context);
     if (widget.mode == Mode.fullscreen) {
       return Theme(
@@ -105,6 +106,8 @@ class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
         ),
       );
     } else {
+      final dialogColor =
+          theme.dialogTheme.backgroundColor ?? theme.colorScheme.surface;
       final headerTopLeftBorderRadius = widget.overlayBorderRadius != null
           ? widget.overlayBorderRadius!.topLeft
           : const Radius.circular(2);
@@ -116,7 +119,7 @@ class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
       final header = Column(
         children: <Widget>[
           Material(
-            color: theme.dialogBackgroundColor,
+            color: dialogColor,
             borderRadius: BorderRadius.only(
               topLeft: headerTopLeftBorderRadius,
               topRight: headerTopRightBorderRadius,
@@ -142,7 +145,7 @@ class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
               ],
             ),
           ),
-          const Divider()
+          const Divider(),
         ],
       );
 
@@ -156,16 +159,15 @@ class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
           ? widget.overlayBorderRadius!.bottomRight
           : const Radius.circular(2);
 
-      if (_searching) {
-        body = Stack(
+      final predictions = _predictions;
+      if (_searchState.value.searching) {
+        body = const Stack(
           alignment: FractionalOffset.bottomCenter,
           children: <Widget>[_Loader()],
         );
-      } else if (_queryTextController!.text.isEmpty ||
-          _response == null ||
-          _response!.predictions.isEmpty) {
+      } else if (predictions.isEmpty) {
         body = Material(
-          color: theme.dialogBackgroundColor,
+          color: dialogColor,
           borderRadius: BorderRadius.only(
             bottomLeft: bodyBottomLeftBorderRadius,
             bottomRight: bodyBottomRightBorderRadius,
@@ -179,11 +181,12 @@ class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
               bottomLeft: bodyBottomLeftBorderRadius,
               bottomRight: bodyBottomRightBorderRadius,
             ),
-            color: theme.dialogBackgroundColor,
+            color: dialogColor,
             child: ListBody(
-              children: _response!.predictions
+              children: predictions
                   .map(
                     (p) => PredictionTile(
+                      key: ValueKey(p.placeId),
                       prediction: p,
                       onTap: Navigator.of(context).pop,
                       resultTextStyle: widget.resultTextStyle,
@@ -220,30 +223,33 @@ class _PlacesAutocompleteOverlayState extends PlacesAutocompleteState {
       : const Icon(Icons.arrow_back);
 
   Widget _textField(BuildContext context) => TextField(
-        controller: _queryTextController,
-        autofocus: true,
-        style: widget.textStyle ??
-            TextStyle(
-              color: Theme.of(context).brightness == Brightness.light
-                  ? Colors.black87
-                  : null,
-              fontSize: 16.0,
-            ),
-        decoration: widget.decoration ??
-            InputDecoration(
-              hintText: widget.hint,
-              hintStyle: TextStyle(
-                color: Theme.of(context).brightness == Brightness.light
-                    ? Colors.black45
-                    : null,
-                fontSize: 16.0,
-              ),
-              border: InputBorder.none,
-            ),
-      );
+    controller: _queryTextController,
+    autofocus: true,
+    style:
+        widget.textStyle ??
+        TextStyle(
+          color: Theme.of(context).brightness == Brightness.light
+              ? Colors.black87
+              : null,
+          fontSize: 16.0,
+        ),
+    decoration:
+        widget.decoration ??
+        InputDecoration(
+          hintText: widget.hint,
+          hintStyle: TextStyle(
+            color: Theme.of(context).brightness == Brightness.light
+                ? Colors.black45
+                : null,
+            fontSize: 16.0,
+          ),
+          border: InputBorder.none,
+        ),
+  );
 }
 
 class _Loader extends StatelessWidget {
+  const _Loader();
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -259,11 +265,11 @@ class PlacesAutocompleteResult extends StatefulWidget {
   final TextStyle? resultTextStyle;
 
   const PlacesAutocompleteResult({
-    Key? key,
+    super.key,
     this.onTap,
     this.logo,
     this.resultTextStyle,
-  }) : super(key: key);
+  });
 
   @override
   PlacesAutocompleteResultState createState() =>
@@ -275,20 +281,24 @@ class PlacesAutocompleteResultState extends State<PlacesAutocompleteResult> {
   Widget build(BuildContext context) {
     final state = PlacesAutocompleteWidget.of(context)!;
 
-    if (state._queryTextController!.text.isEmpty ||
-        state._response == null ||
-        state._response!.predictions.isEmpty) {
-      final children = <Widget>[];
-      if (state._searching) {
-        children.add(_Loader());
-      }
-      children.add(widget.logo ?? const PoweredByGoogleImage());
-      return Stack(children: children);
-    }
-    return PredictionsListView(
-      predictions: state._response!.predictions,
-      onTap: widget.onTap,
-      resultTextStyle: widget.resultTextStyle,
+    return ListenableBuilder(
+      listenable: state._searchState,
+      builder: (context, _) {
+        final predictions = state._predictions;
+        if (predictions.isEmpty) {
+          return Stack(
+            children: [
+              if (state._searchState.value.searching) const _Loader(),
+              widget.logo ?? const PoweredByGoogleImage(),
+            ],
+          );
+        }
+        return PredictionsListView(
+          predictions: predictions,
+          onTap: widget.onTap,
+          resultTextStyle: widget.resultTextStyle,
+        );
+      },
     );
   }
 }
@@ -298,10 +308,10 @@ class AppBarPlacesAutoCompleteTextField extends StatefulWidget {
   final TextStyle? textStyle;
 
   const AppBarPlacesAutoCompleteTextField({
-    Key? key,
+    super.key,
     this.textDecoration,
     this.textStyle,
-  }) : super(key: key);
+  });
 
   @override
   AppBarPlacesAutoCompleteTextFieldState createState() =>
@@ -347,8 +357,8 @@ class AppBarPlacesAutoCompleteTextFieldState
   TextStyle _defaultStyle() {
     return TextStyle(
       color: Theme.of(context).brightness == Brightness.light
-          ? Colors.black.withOpacity(0.9)
-          : Colors.white.withOpacity(0.9),
+          ? Colors.black.withValues(alpha: 0.9)
+          : Colors.white.withValues(alpha: 0.9),
       fontSize: 16.0,
     );
   }
@@ -360,7 +370,7 @@ class PoweredByGoogleImage extends StatelessWidget {
   static const _poweredByGoogleBlack =
       "packages/flutter_google_places/assets/google_black.png";
 
-  const PoweredByGoogleImage({Key? key}) : super(key: key);
+  const PoweredByGoogleImage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -375,7 +385,7 @@ class PoweredByGoogleImage extends StatelessWidget {
                 : _poweredByGoogleBlack,
             scale: 2.5,
           ),
-        )
+        ),
       ],
     );
   }
@@ -387,11 +397,11 @@ class PredictionsListView extends StatelessWidget {
   final TextStyle? resultTextStyle;
 
   const PredictionsListView({
-    Key? key,
+    super.key,
     required this.predictions,
     this.onTap,
     this.resultTextStyle,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -399,6 +409,7 @@ class PredictionsListView extends StatelessWidget {
       children: predictions
           .map(
             (Prediction p) => PredictionTile(
+              key: ValueKey(p.placeId),
               prediction: p,
               onTap: onTap,
               resultTextStyle: resultTextStyle,
@@ -415,18 +426,18 @@ class PredictionTile extends StatelessWidget {
   final TextStyle? resultTextStyle;
 
   const PredictionTile({
-    Key? key,
+    super.key,
     required this.prediction,
     this.onTap,
     this.resultTextStyle,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
       leading: const Icon(Icons.location_on),
       title: Text(
-        prediction.description!,
+        prediction.description ?? '',
         style: resultTextStyle ?? Theme.of(context).textTheme.bodyMedium,
       ),
       onTap: () {
@@ -439,109 +450,131 @@ class PredictionTile extends StatelessWidget {
 enum Mode { overlay, fullscreen }
 
 abstract class PlacesAutocompleteState extends State<PlacesAutocompleteWidget> {
-  TextEditingController? _queryTextController;
-  PlacesAutocompleteResponse? _response;
+  late final TextEditingController _queryTextController;
   GoogleMapsPlaces? _places;
-  late bool _searching;
-  Timer? _debounce;
+  int _searchGeneration = 0;
+  late String _lastQuery;
+  late final StreamSubscription<String> _querySubscription;
 
-  final _queryBehavior = BehaviorSubject<String>.seeded('');
+  final _queries = PublishSubject<String>();
+  final _searchState = ValueNotifier((
+    searching: false,
+    response: null as PlacesAutocompleteResponse?,
+  ));
+
+  List<Prediction> get _predictions => _queryTextController.text.isEmpty
+      ? const []
+      : _searchState.value.response?.predictions ?? const [];
 
   @override
   void initState() {
     super.initState();
-
     _queryTextController = TextEditingController(text: widget.startText);
-    _queryTextController!.selection = TextSelection(
+    _lastQuery = _queryTextController.text;
+    _queryTextController.selection = TextSelection(
       baseOffset: 0,
-      extentOffset: widget.startText?.length ?? 0,
+      extentOffset: _lastQuery.length,
     );
-
-    _initPlaces();
-    _searching = false;
-
-    _queryTextController!.addListener(_onQueryChange);
-
-    _queryBehavior.stream.listen(doSearch);
-  }
-
-  Future<void> _initPlaces() async {
-    _places = GoogleMapsPlaces(
-      apiKey: widget.apiKey,
-      baseUrl: widget.proxyBaseUrl,
-      httpClient: widget.httpClient,
-      apiHeaders: await const GoogleApiHeaders().getHeaders(),
-    );
+    _queryTextController.addListener(_onQueryChange);
+    _querySubscription = _queries
+        .debounceTime(Duration(milliseconds: widget.debounce))
+        .listen(doSearch);
   }
 
   Future<void> doSearch(String value) async {
-    if (mounted && value.isNotEmpty && _places != null) {
-      setState(() {
-        _searching = true;
-      });
-
-      final res = await _places!.autocomplete(
-        value,
-        offset: widget.offset,
-        location: widget.location,
-        radius: widget.radius,
-        language: widget.language,
-        sessionToken: widget.sessionToken,
-        types: widget.types ?? [],
-        components: widget.components ?? [],
-        strictbounds: widget.strictbounds ?? false,
-        region: widget.region,
-      );
-
-      if (res.errorMessage?.isNotEmpty == true ||
-          res.status == "REQUEST_DENIED") {
-        onResponseError(res);
-      } else {
-        onResponse(res);
-      }
-    } else {
+    if (!mounted) return;
+    final generation = ++_searchGeneration;
+    if (value.isEmpty) {
       onResponse(null);
+      return;
+    }
+
+    _searchState.value = (
+      searching: true,
+      response: _searchState.value.response,
+    );
+    late final PlacesAutocompleteResponse response;
+    try {
+      final places = _places ?? await _createPlaces(generation);
+      if (places == null) return;
+      response = await places
+          .autocomplete(
+            value,
+            offset: widget.offset,
+            location: widget.location,
+            radius: widget.radius,
+            language: widget.language,
+            sessionToken: widget.sessionToken,
+            types: widget.types ?? const [],
+            components: widget.components ?? const [],
+            strictbounds: widget.strictbounds ?? false,
+            region: widget.region,
+          )
+          .timeout(const Duration(seconds: 15));
+    } on Exception {
+      if (mounted && generation == _searchGeneration) {
+        onResponseError(
+          PlacesAutocompleteResponse(
+            status: ResponseStatus.unknownError,
+            errorMessage: 'Place search is unavailable. Please try again.',
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!mounted || generation != _searchGeneration) return;
+    if (response.errorMessage?.isNotEmpty == true ||
+        (!response.isOk && !response.hasNoResults)) {
+      onResponseError(response);
+    } else {
+      onResponse(response);
     }
   }
 
+  Future<GoogleMapsPlaces?> _createPlaces(int generation) async {
+    final headers = await const GoogleApiHeaders().getHeaders();
+    if (!mounted || generation != _searchGeneration) return null;
+    return _places ??= GoogleMapsPlaces(
+      apiKey: widget.apiKey.isEmpty ? null : widget.apiKey,
+      baseUrl: widget.proxyBaseUrl,
+      httpClient: widget.httpClient,
+      apiHeaders: headers,
+    );
+  }
+
   void _onQueryChange() {
-    if (_debounce?.isActive ?? false) _debounce!.cancel();
-    _debounce = Timer(Duration(milliseconds: widget.debounce), () {
-      if (!_queryBehavior.isClosed) {
-        _queryBehavior.add(_queryTextController!.text);
-      }
-    });
+    final query = _queryTextController.text;
+    if (query == _lastQuery) return;
+    _lastQuery = query;
+    _searchGeneration++;
+    if (query.isEmpty) {
+      _searchState.value = (searching: false, response: null);
+    }
+    _queries.add(query);
   }
 
   @override
   void dispose() {
+    unawaited(_querySubscription.cancel());
+    unawaited(_queries.close());
+    if (widget.httpClient == null) _places?.dispose();
+    _queryTextController.dispose();
+    _searchState.dispose();
     super.dispose();
-
-    _places?.dispose();
-    _debounce?.cancel();
-    _queryBehavior.close();
-    _queryTextController?.removeListener(_onQueryChange);
   }
 
   @mustCallSuper
-  void onResponseError(PlacesAutocompleteResponse res) {
+  void onResponseError(PlacesAutocompleteResponse response) {
     if (!mounted) return;
-
-    widget.onError?.call(res);
-    setState(() {
-      _response = null;
-      _searching = false;
-    });
+    _searchState.value = (searching: false, response: null);
+    widget.onError?.call(response);
   }
 
   @mustCallSuper
-  void onResponse(PlacesAutocompleteResponse? res) {
+  void onResponse(PlacesAutocompleteResponse? response) {
     if (!mounted) return;
-
-    setState(() {
-      _response = res;
-      _searching = false;
-    });
+    _searchState.value = (searching: false, response: response);
   }
 }
 
@@ -567,7 +600,7 @@ class PlacesAutocomplete {
     Client? httpClient,
     InputDecoration? decoration,
     String startText = "",
-    Duration transitionDuration = const Duration(seconds: 300),
+    Duration transitionDuration = const Duration(milliseconds: 300),
     TextStyle? textStyle,
     ThemeData? themeData,
     TextStyle? resultTextStyle,
@@ -589,7 +622,7 @@ class PlacesAutocomplete {
       logo: logo,
       onError: onError,
       proxyBaseUrl: proxyBaseUrl,
-      httpClient: httpClient as BaseClient?,
+      httpClient: httpClient,
       startText: startText,
       decoration: decoration,
       textStyle: textStyle,
@@ -606,7 +639,7 @@ class PlacesAutocomplete {
       return Navigator.push(
         context,
         PageRouteBuilder(
-          pageBuilder: (_, __, ___) => autoCompleteWidget,
+          pageBuilder: (_, _, _) => autoCompleteWidget,
           transitionDuration: transitionDuration,
         ),
       );

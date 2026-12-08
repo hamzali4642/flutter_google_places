@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:google_api_headers/google_api_headers.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_google_places/flutter_google_places.dart';
-import 'package:google_maps_webservice/places.dart';
+import 'package:google_maps_apis/places.dart' show GoogleMapsPlaces;
+import 'package:material_ui/material_ui.dart';
 
-const kGoogleApiKey = "API_KEY";
+const kGoogleApiKey = String.fromEnvironment('GOOGLE_PLACES_API_KEY');
 
-main() {
+void main() {
   runApp(const RoutesWidget());
 }
 
@@ -18,133 +18,147 @@ final customTheme = ThemeData(
     border: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(4.00)),
     ),
-    contentPadding: EdgeInsets.symmetric(
-      vertical: 12.50,
-      horizontal: 10.00,
-    ),
+    contentPadding: EdgeInsets.symmetric(vertical: 12.50, horizontal: 10.00),
   ),
 );
 
 class RoutesWidget extends StatelessWidget {
-  const RoutesWidget({Key? key}) : super(key: key);
+  const RoutesWidget({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: "My App",
-        darkTheme: customTheme,
-        themeMode: ThemeMode.dark,
-        routes: {
-          "/": (_) => const MyApp(),
-          "/search": (_) => CustomSearchScaffold(),
-        },
-      );
+    title: "My App",
+    darkTheme: customTheme,
+    themeMode: ThemeMode.dark,
+    routes: {
+      "/": (_) => const MyApp(),
+      "/search": (_) => CustomSearchScaffold(),
+    },
+  );
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({super.key});
 
   @override
-  _MyAppState createState() => _MyAppState();
+  State<MyApp> createState() => _MyAppState();
 }
 
 final homeScaffoldKey = GlobalKey<ScaffoldState>();
 final searchScaffoldKey = GlobalKey<ScaffoldState>();
 
 class _MyAppState extends State<MyApp> {
-  Mode? _mode = Mode.overlay;
+  final _mode = ValueNotifier(Mode.overlay);
+
+  @override
+  void dispose() {
+    _mode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: homeScaffoldKey,
-      appBar: AppBar(
-        title: const Text("My App"),
-      ),
+      appBar: AppBar(title: const Text("My App")),
       body: Center(
-          child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          _buildDropdownMenu(),
-          ElevatedButton(
-            onPressed: _handlePressButton,
-            child: const Text("Search places"),
-          ),
-          ElevatedButton(
-            child: const Text("Custom"),
-            onPressed: () {
-              Navigator.of(context).pushNamed("/search");
-            },
-          ),
-        ],
-      )),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            if (kGoogleApiKey.isEmpty)
+              const Text('Set GOOGLE_PLACES_API_KEY to try place search.'),
+            _buildDropdownMenu(),
+            ElevatedButton(
+              onPressed: kGoogleApiKey.isEmpty ? null : _handlePressButton,
+              child: const Text("Search places"),
+            ),
+            ElevatedButton(
+              onPressed: kGoogleApiKey.isEmpty
+                  ? null
+                  : () => Navigator.of(context).pushNamed("/search"),
+              child: const Text("Custom"),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildDropdownMenu() => DropdownButton(
-        value: _mode,
-        items: const <DropdownMenuItem<Mode>>[
-          DropdownMenuItem<Mode>(
-            child: Text("Overlay"),
-            value: Mode.overlay,
-          ),
-          DropdownMenuItem<Mode>(
-            child: Text("Fullscreen"),
-            value: Mode.fullscreen,
-          ),
+  Widget _buildDropdownMenu() {
+    return ValueListenableBuilder(
+      valueListenable: _mode,
+      builder: (context, mode, _) => DropdownButton<Mode>(
+        value: mode,
+        items: const [
+          DropdownMenuItem(value: Mode.overlay, child: Text('Overlay')),
+          DropdownMenuItem(value: Mode.fullscreen, child: Text('Fullscreen')),
         ],
-        onChanged: (dynamic m) {
-          setState(() {
-            _mode = m;
-          });
+        onChanged: (mode) {
+          if (mode != null) _mode.value = mode;
         },
-      );
+      ),
+    );
+  }
 
   void onError(PlacesAutocompleteResponse response) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(response.errorMessage!)),
+      SnackBar(content: Text(response.errorMessage ?? 'Place search failed.')),
     );
   }
 
   Future<void> _handlePressButton() async {
     // show input autocomplete with selected mode
     // then get the Prediction selected
-    Prediction? p = await PlacesAutocomplete.show(
+    final prediction = await PlacesAutocomplete.show(
       context: context,
       apiKey: kGoogleApiKey,
       onError: onError,
-      mode: _mode!,
+      mode: _mode.value,
       language: "fr",
       decoration: InputDecoration(
         hintText: 'Search',
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(
-            color: Colors.white,
-          ),
+          borderSide: const BorderSide(color: Colors.white),
         ),
       ),
       components: [Component(Component.country, "fr")],
     );
 
-    displayPrediction(p, context);
+    if (mounted) await displayPrediction(prediction, context);
   }
 }
 
-Future<void> displayPrediction(Prediction? p, BuildContext context) async {
-  if (p != null) {
-    // get detail (lat/lng)
-    GoogleMapsPlaces _places = GoogleMapsPlaces(
+Future<void> displayPrediction(
+  Prediction? prediction,
+  BuildContext context,
+) async {
+  final placeId = prediction?.placeId;
+  if (placeId == null) return;
+
+  GoogleMapsPlaces? places;
+  String message;
+  try {
+    places = GoogleMapsPlaces(
       apiKey: kGoogleApiKey,
       apiHeaders: await const GoogleApiHeaders().getHeaders(),
     );
-    PlacesDetailsResponse detail =
-        await _places.getDetailsByPlaceId(p.placeId!);
-    final lat = detail.result.geometry!.location.lat;
-    final lng = detail.result.geometry!.location.lng;
+    final details = await places
+        .getDetailsByPlaceId(placeId)
+        .timeout(const Duration(seconds: 15));
+    final location = details.result?.geometry?.location;
+    message = location == null
+        ? details.errorMessage ?? 'This place has no coordinates.'
+        : '${prediction?.description ?? placeId} - ${location.lat}/${location.lng}';
+  } on Exception {
+    message = 'Place details are unavailable. Please try again.';
+  } finally {
+    places?.dispose();
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("${p.description} - $lat/$lng")),
-    );
+  if (context.mounted) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
@@ -152,17 +166,16 @@ Future<void> displayPrediction(Prediction? p, BuildContext context) async {
 // basically your widget need to extends [GooglePlacesAutocompleteWidget]
 // and your state [GooglePlacesAutocompleteState]
 class CustomSearchScaffold extends PlacesAutocompleteWidget {
-  CustomSearchScaffold({Key? key})
-      : super(
-          key: key,
-          apiKey: kGoogleApiKey,
-          sessionToken: Uuid().generateV4(),
-          language: "en",
-          components: [Component(Component.country, "uk")],
-        );
+  CustomSearchScaffold({super.key})
+    : super(
+        apiKey: kGoogleApiKey,
+        sessionToken: Uuid().generateV4(),
+        language: "en",
+        components: [Component(Component.country, "uk")],
+      );
 
   @override
-  _CustomSearchScaffoldState createState() => _CustomSearchScaffoldState();
+  PlacesAutocompleteState createState() => _CustomSearchScaffoldState();
 }
 
 class _CustomSearchScaffoldState extends PlacesAutocompleteState {
@@ -173,9 +186,9 @@ class _CustomSearchScaffoldState extends PlacesAutocompleteState {
       onTap: (p) {
         displayPrediction(p, context);
       },
-      logo: Row(
-        children: const [FlutterLogo()],
+      logo: const Row(
         mainAxisAlignment: MainAxisAlignment.center,
+        children: [FlutterLogo()],
       ),
     );
     return Scaffold(key: searchScaffoldKey, appBar: appBar, body: body);
@@ -185,17 +198,16 @@ class _CustomSearchScaffoldState extends PlacesAutocompleteState {
   void onResponseError(PlacesAutocompleteResponse response) {
     super.onResponseError(response);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(response.errorMessage!)),
+      SnackBar(content: Text(response.errorMessage ?? 'Place search failed.')),
     );
   }
 
   @override
   void onResponse(PlacesAutocompleteResponse? response) {
     super.onResponse(response);
-    if (response != null && response.predictions.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Got answer")),
-      );
+    if (response?.predictions?.isNotEmpty ?? false) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("Got answer")));
     }
   }
 }

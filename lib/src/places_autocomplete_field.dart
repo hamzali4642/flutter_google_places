@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_google_places/src/flutter_google_places.dart';
-import 'package:google_maps_webservice/places.dart';
+import 'package:google_maps_apis/places.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A text field like widget to input places with autocomplete.
 ///
@@ -36,7 +36,7 @@ class PlacesAutocompleteField extends StatefulWidget {
   /// by the decoration to save space for the labels), set the [decoration] to
   /// null.
   const PlacesAutocompleteField({
-    Key? key,
+    super.key,
     required this.apiKey,
     this.controller,
     this.leading,
@@ -59,7 +59,7 @@ class PlacesAutocompleteField extends StatefulWidget {
     this.overlayBorderRadius,
     this.textStyle,
     this.textStyleFormField,
-  }) : super(key: key);
+  });
 
   /// Controls the text being edited.
   ///
@@ -161,92 +161,95 @@ class LocationAutocompleteFieldState extends State<PlacesAutocompleteField> {
   @override
   void didUpdateWidget(PlacesAutocompleteField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller != null) {
-      widget.controller!.text = oldWidget.controller!.text;
-    }
-    if (widget.controller == null && oldWidget.controller != null) {
-      _controller =
-          TextEditingController.fromValue(oldWidget.controller!.value);
-    } else if (widget.controller != null && oldWidget.controller == null) {
+    if (oldWidget.controller != null && widget.controller == null) {
+      _controller = TextEditingController.fromValue(
+        oldWidget.controller!.value,
+      );
+    } else if (oldWidget.controller == null && widget.controller != null) {
+      _controller?.dispose();
       _controller = null;
     }
   }
 
-  Future<Prediction?> _showAutocomplete() async => PlacesAutocomplete.show(
-        context: context,
-        apiKey: widget.apiKey,
-        offset: widget.offset,
-        onError: widget.onError,
-        mode: widget.mode,
-        hint: widget.hint,
-        language: widget.language,
-        sessionToken: widget.sessionToken,
-        components: widget.components,
-        location: widget.location,
-        radius: widget.radius,
-        types: widget.types,
-        strictbounds: widget.strictbounds,
-        overlayBorderRadius: widget.overlayBorderRadius,
-        textStyle: widget.textStyle,
-      );
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Future<Prediction?> _showAutocomplete() => PlacesAutocomplete.show(
+    context: context,
+    apiKey: widget.apiKey,
+    offset: widget.offset,
+    onError: widget.onError,
+    mode: widget.mode,
+    hint: widget.hint,
+    language: widget.language,
+    sessionToken: widget.sessionToken,
+    components: widget.components,
+    location: widget.location,
+    radius: widget.radius,
+    types: widget.types,
+    strictbounds: widget.strictbounds,
+    overlayBorderRadius: widget.overlayBorderRadius,
+    textStyle: widget.textStyle,
+  );
 
   Future<void> _handleTap() async {
-    final Prediction? p = await _showAutocomplete();
+    final prediction = await _showAutocomplete();
+    if (!mounted || prediction == null) return;
 
-    if (p == null) return;
-
-    setState(() {
-      _effectiveController!.text = p.description!;
-      widget.onChanged?.call(p.description);
-      widget.onSelected?.call(p);
-    });
+    _effectiveController!.text = prediction.description ?? '';
+    widget.onChanged?.call(prediction.description);
+    widget.onSelected?.call(prediction);
   }
 
   @override
   Widget build(BuildContext context) {
-    final TextEditingController controller = _effectiveController!;
+    final controller = _effectiveController!;
+    return ValueListenableBuilder(
+      valueListenable: controller,
+      builder: (context, value, _) => _buildField(value.text),
+    );
+  }
 
-    final text = controller.text.isNotEmpty
+  Widget _buildField(String value) {
+    final text = value.isNotEmpty
         ? Text(
-            controller.text,
+            value,
             softWrap: true,
-            style: widget.textStyleFormField ??
+            style:
+                widget.textStyleFormField ??
                 const TextStyle(color: Colors.black38),
           )
         : Text(
             widget.hint,
-            style: widget.textStyleFormField ??
+            style:
+                widget.textStyleFormField ??
                 const TextStyle(color: Colors.black38),
           );
 
     Widget child = Row(
       children: <Widget>[
         widget.leading ?? const SizedBox(),
-        const SizedBox(
-          width: 16.0,
-        ),
-        Expanded(
-          child: text,
-        ),
+        const SizedBox(width: 16.0),
+        Expanded(child: text),
         if (widget.trailing != null)
           GestureDetector(
             onTap: widget.trailingOnTap,
             child: widget.trailingOnTap != null
                 ? widget.trailing
-                : Icon(
-                    widget.trailing!.icon,
-                    color: Colors.grey,
-                  ),
+                : Icon(widget.trailing!.icon, color: Colors.grey),
           )
         else
-          const SizedBox()
+          const SizedBox(),
       ],
     );
 
     if (widget.inputDecoration != null) {
       child = InputDecorator(
         decoration: widget.inputDecoration!,
-        isEmpty: controller.value.text.isEmpty,
+        isEmpty: value.isEmpty,
         child: child,
       );
     }
