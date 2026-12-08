@@ -1,3 +1,10 @@
+## Unreleased
+
+- Require Flutter 3.50 and Dart 3.14. Update dependencies for the package and example.
+- Replace `google_maps_webservice` with `google_maps_apis`. Import autocomplete model types from the main package and handle the new response status enum.
+- Use Flutter's standalone `material_ui` package for widgets and theming.
+- Update the Android example to the declarative Gradle plugin configuration and migrate the iOS example to Swift Package Manager.
+
 ## 0.4.0
 New Features:
 - Add textStyle and borderRadius fields to PlacesAutocompleteField() 
